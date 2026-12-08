@@ -1,0 +1,17 @@
+{
+  "name": "rea-harness-crawler",
+  "version": "0.1.0",
+  "description": "Read-only screen crawler for signed-in web apps. Pairs with REA route inventories to give designers screenshots, states and a manifest.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "rea-crawl": "bin/rea-crawl.mjs" },
+  "files": ["bin", "src", "README.md"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "install-browser": "playwright-core install chromium",
+    "test": "node --import ./test/setup.mjs --test --test-concurrency=1 \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}
