@@ -1,0 +1,41 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: unit tests (test double for REA)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the runner tests
+        run: python3 -I -m unittest discover -s runner/tests -v
+
+  rea:
+    name: runner against the pinned REA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install the pinned REA
+        run: |
+          pin="$(cat rea-version.txt)"
+          npm install --prefix "$RUNNER_TEMP/rea" --no-audit --no-fund "rea-agents@${pin}"
+      - name: Run the runner tests with the real REA
+        env:
+          REA_BIN_DIR: ${{ runner.temp }}/rea/node_modules/.bin
+        run: |
+          REA_BIN="${REA_BIN_DIR}/rea" python3 -I -m unittest discover -s runner/tests -v

@@ -1,0 +1,106 @@
+name: rea-update
+
+# Weekly: look for a newer rea-agents on npm and run the tests against it.
+# Tests pass: open a pull request that bumps the pin.
+# Tests fail: open an issue with a link to the failing run.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rea-update
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Compare the pin with npm
+        id: version
+        run: |
+          current="$(cat rea-version.txt)"
+          latest="$(npm view rea-agents version)"
+          if ! printf '%s' "$latest" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Unexpected version from npm: not a plain release, skipping."
+            echo "newer=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "current=${current}" >> "$GITHUB_OUTPUT"
+          echo "latest=${latest}" >> "$GITHUB_OUTPUT"
+          if [ "$current" = "$latest" ]; then
+            echo "newer=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "newer=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install the newer REA
+        if: steps.version.outputs.newer == 'true'
+        env:
+          LATEST: ${{ steps.version.outputs.latest }}
+        run: npm install --prefix "$RUNNER_TEMP/rea" --no-audit --no-fund "rea-agents@${LATEST}"
+
+      - name: Run the tests against the newer REA
+        id: tests
+        if: steps.version.outputs.newer == 'true'
+        continue-on-error: true
+        env:
+          REA_BIN_DIR: ${{ runner.temp }}/rea/node_modules/.bin
+          LATEST: ${{ steps.version.outputs.latest }}
+        run: |
+          printf '%s\n' "$LATEST" > "$RUNNER_TEMP/pin.txt"
+          REA_BIN="${REA_BIN_DIR}/rea" REA_PIN_FILE="$RUNNER_TEMP/pin.txt" \
+            python3 -I -m unittest discover -s runner/tests -v
+
+      - name: Open a pull request that bumps the pin
+        if: steps.version.outputs.newer == 'true' && steps.tests.outcome == 'success'
+        env:
+          LATEST: ${{ steps.version.outputs.latest }}
+          CURRENT: ${{ steps.version.outputs.current }}
+        run: |
+          branch="rea-bump/${LATEST}"
+          if gh pr list --head "$branch" --state open --json number --jq 'length' | grep -qv '^0$'; then
+            echo "A pull request for ${LATEST} is already open."
+            exit 0
+          fi
+          printf '%s\n' "$LATEST" > rea-version.txt
+          sed -i "s|<!-- rea-version -->.*<!-- /rea-version -->|<!-- rea-version -->${LATEST}<!-- /rea-version -->|" README.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add rea-version.txt README.md
+          git commit -m "Bump tested REA to ${LATEST}"
+          git push origin "$branch"
+          gh pr create --head "$branch" \
+            --title "Bump tested REA to ${LATEST}" \
+            --body "The tests pass against rea-agents ${LATEST} (pinned: ${CURRENT}). Opened by the weekly rea-update workflow."
+
+      - name: Open an issue when the tests fail
+        if: steps.version.outputs.newer == 'true' && steps.tests.outcome == 'failure'
+        env:
+          LATEST: ${{ steps.version.outputs.latest }}
+          CURRENT: ${{ steps.version.outputs.current }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Tests fail against rea-agents ${LATEST}"
+          if gh issue list --state open --search "\"${title}\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "An issue for ${LATEST} is already open."
+            exit 0
+          fi
+          gh issue create --title "$title" \
+            --body "The weekly rea-update run found rea-agents ${LATEST} on npm (pinned: ${CURRENT}) and the tests fail against it. Run: ${RUN_URL}"

@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+
+# Node (REA is installed from npm, never committed)
+node_modules/
+
+# Run output
+/out/
+/runs/
+*.log
+
+# Editors and OS
+.DS_Store
+*.swp
