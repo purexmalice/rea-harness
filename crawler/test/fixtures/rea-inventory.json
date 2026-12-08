@@ -1,0 +1,67 @@
+{
+  "kind": "javascript-routes",
+  "parent_operation": "analyze_javascript_application",
+  "parent_evidence_id": "ev_e47125968b3b71049fbc4802d1e40a71ea1359decfabacf70b34588037d4ff0c",
+  "items": [
+    {
+      "id": "jsr:d34cb90f98aa99223d40c2443eee06d0",
+      "path": "/reports",
+      "classification": "page",
+      "confidence": "high",
+      "mechanisms": [
+        "router-config"
+      ],
+      "occurrence_count": 1,
+      "source_count": 1,
+      "primary_occurrence_id": "jso:85d1521ed6077e62acf631e24fd3924e"
+    },
+    {
+      "id": "jsr:8248248bde6cf43cd5a0fad5c72dd3e9",
+      "path": "/reports/:reportId",
+      "classification": "page",
+      "confidence": "high",
+      "mechanisms": [
+        "router-config"
+      ],
+      "occurrence_count": 1,
+      "source_count": 1,
+      "primary_occurrence_id": "jso:f06213852db248e0cd721083d2b3b11d"
+    },
+    {
+      "id": "jsr:5f984ffc66c201a64083c8d1cd3a8299",
+      "path": "/orders/:orderId",
+      "classification": "page",
+      "confidence": "high",
+      "mechanisms": [
+        "router-config"
+      ],
+      "occurrence_count": 1,
+      "source_count": 1,
+      "primary_occurrence_id": "jso:f2d48242f9bbbc8ae31ba2ddd0170936"
+    },
+    {
+      "id": "jsr:e96c00cd03e1285f1ecd0a4693c8f5b3",
+      "path": "/products",
+      "classification": "page",
+      "confidence": "high",
+      "mechanisms": [
+        "router-config"
+      ],
+      "occurrence_count": 1,
+      "source_count": 1,
+      "primary_occurrence_id": "jso:051f018b147d6bf551355176ac436fe1"
+    },
+    {
+      "id": "jsr:f6272fb03e54304db7acb968c0030ede",
+      "path": "/_next/data/build",
+      "classification": "system",
+      "confidence": "high",
+      "mechanisms": [
+        "router-config"
+      ],
+      "occurrence_count": 1,
+      "source_count": 1,
+      "primary_occurrence_id": "jso:4deba689356ab42a20bcc9ce348d43a3"
+    }
+  ]
+}
