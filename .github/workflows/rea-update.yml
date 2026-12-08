@@ -3,6 +3,12 @@ name: rea-update
 # Weekly: look for a newer rea-agents on npm and run the tests against it.
 # Tests pass: open a pull request that bumps the pin.
 # Tests fail: open an issue with a link to the failing run.
+#
+# Two jobs, so upstream code never sees a write token:
+#   check   installs and runs the newer REA. Read-only token. Install scripts
+#           are off. It hands one small result file to the next job.
+#   report  has the write token and opens the PR or issue. It runs no
+#           upstream code and only reads the result file as plain text.
 
 on:
   schedule:
@@ -20,13 +26,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
+      contents: read
+    outputs:
+      newer: ${{ steps.version.outputs.newer }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
@@ -49,11 +55,11 @@ jobs:
             echo "newer=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install the newer REA
+      - name: Install the newer REA (no install scripts)
         if: steps.version.outputs.newer == 'true'
         env:
           LATEST: ${{ steps.version.outputs.latest }}
-        run: npm install --prefix "$RUNNER_TEMP/rea" --no-audit --no-fund "rea-agents@${LATEST}"
+        run: npm install --prefix "$RUNNER_TEMP/rea" --ignore-scripts --no-audit --no-fund "rea-agents@${LATEST}"
 
       - name: Run the tests against the newer REA
         id: tests
@@ -67,11 +73,62 @@ jobs:
           REA_BIN="${REA_BIN_DIR}/rea" REA_PIN_FILE="$RUNNER_TEMP/pin.txt" \
             python3 -I -m unittest discover -s runner/tests -v
 
-      - name: Open a pull request that bumps the pin
-        if: steps.version.outputs.newer == 'true' && steps.tests.outcome == 'success'
+      - name: Write the result file
+        if: steps.version.outputs.newer == 'true'
         env:
           LATEST: ${{ steps.version.outputs.latest }}
           CURRENT: ${{ steps.version.outputs.current }}
+          OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/result"
+          printf 'latest=%s\ncurrent=%s\noutcome=%s\n' "$LATEST" "$CURRENT" "$OUTCOME" > "$RUNNER_TEMP/result/result.txt"
+
+      - name: Hand the result to the report job
+        if: steps.version.outputs.newer == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rea-update-result
+          path: ${{ runner.temp }}/result/result.txt
+          retention-days: 3
+          if-no-files-found: error
+
+  report:
+    needs: check
+    if: needs.check.outputs.newer == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rea-update-result
+          path: ${{ runner.temp }}/result
+
+      - name: Read the result as plain text
+        id: result
+        run: |
+          f="$RUNNER_TEMP/result/result.txt"
+          latest="$(sed -n 's/^latest=//p' "$f" | head -n1)"
+          current="$(sed -n 's/^current=//p' "$f" | head -n1)"
+          outcome="$(sed -n 's/^outcome=//p' "$f" | head -n1)"
+          for v in "$latest" "$current"; do
+            printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Bad version in result file."; exit 1; }
+          done
+          case "$outcome" in success|failure) ;; *) echo "Bad outcome in result file."; exit 1 ;; esac
+          echo "latest=${latest}" >> "$GITHUB_OUTPUT"
+          echo "current=${current}" >> "$GITHUB_OUTPUT"
+          echo "outcome=${outcome}" >> "$GITHUB_OUTPUT"
+
+      - name: Open a pull request that bumps the pin
+        if: steps.result.outputs.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.result.outputs.latest }}
+          CURRENT: ${{ steps.result.outputs.current }}
         run: |
           branch="rea-bump/${LATEST}"
           if gh pr list --head "$branch" --state open --json number --jq 'length' | grep -qv '^0$'; then
@@ -91,10 +148,11 @@ jobs:
             --body "The tests pass against rea-agents ${LATEST} (pinned: ${CURRENT}). Opened by the weekly rea-update workflow."
 
       - name: Open an issue when the tests fail
-        if: steps.version.outputs.newer == 'true' && steps.tests.outcome == 'failure'
+        if: steps.result.outputs.outcome == 'failure'
         env:
-          LATEST: ${{ steps.version.outputs.latest }}
-          CURRENT: ${{ steps.version.outputs.current }}
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.result.outputs.latest }}
+          CURRENT: ${{ steps.result.outputs.current }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Tests fail against rea-agents ${LATEST}"

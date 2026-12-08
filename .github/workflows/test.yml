@@ -33,7 +33,7 @@ jobs:
       - name: Install the pinned REA
         run: |
           pin="$(cat rea-version.txt)"
-          npm install --prefix "$RUNNER_TEMP/rea" --no-audit --no-fund "rea-agents@${pin}"
+          npm install --prefix "$RUNNER_TEMP/rea" --ignore-scripts --no-audit --no-fund "rea-agents@${pin}"
       - name: Run the runner tests with the real REA
         env:
           REA_BIN_DIR: ${{ runner.temp }}/rea/node_modules/.bin
