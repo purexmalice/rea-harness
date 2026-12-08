@@ -1,0 +1,6 @@
+{
+  "name": "rea-agents",
+  "version": "0.0.0-fake",
+  "private": true,
+  "description": "Test double for the rea command. Not REA."
+}
