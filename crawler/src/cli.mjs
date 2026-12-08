@@ -8,7 +8,8 @@ signed in to. Read only: every non-GET/HEAD request is blocked and logged.
 
 Session (one is required; the crawler never signs in):
   --storage-state FILE   Playwright storageState JSON from a signed-in session
-  --cdp URL              CDP endpoint of a signed-in browser (http://127.0.0.1:9222)
+  --cdp URL              CDP endpoint of a signed-in browser (http://127.0.0.1:9222).
+                         Only its session is read; the crawl runs in a fresh browser.
   --anonymous            No session, for public sites
 
 Routes:
@@ -25,12 +26,13 @@ Capture:
   --out DIR              Output folder                     (default ./rea-crawl-output)
   --viewports LIST       desktop,phone                     (default both)
   --states LIST          ${ALL_STATES.join(',')}  (default all)
-  --allow-search         Type into a search box (GET only) and capture the result
+  --allow-search         Type into a search box inside a GET form and capture the result
+                         (the only typing the crawler does; needed even with --states search)
   --search-term TEXT     What to search for                (default "${DEFAULTS.searchTerm}")
   --explore-buttons      Also click buttons with no dialog hint (deny-list still applies)
   --websockets MODE      drop-sends | block | allow        (default ${DEFAULTS.websockets})
   --overwrite            Replace an existing crawl in --out
-  --headed               Show the browser (storage-state and anonymous modes)
+  --headed               Show the browser the crawler launches
   --timeout MS           Per-navigation timeout            (default ${DEFAULTS.timeout})
 
 Other:
@@ -90,6 +92,9 @@ export async function main(argv) {
   }
   const states = list(v.states);
   if (states) for (const s of states) if (![...ALL_STATES, 'search'].includes(s)) throw new CrawlError(`Unknown state "${s}"`, 2);
+  if (states && states.includes('search') && !v['allow-search']) {
+    throw new CrawlError('The search state types into a search box, so it needs --allow-search.', 2);
+  }
   if ([v['storage-state'], v.cdp, v.anonymous].filter(Boolean).length > 1) {
     throw new CrawlError('Choose one of --storage-state, --cdp or --anonymous.', 2);
   }

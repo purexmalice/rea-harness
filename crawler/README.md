@@ -30,7 +30,7 @@ By default Playwright keeps browsers in its own cache. Set `PLAYWRIGHT_BROWSERS_
 The crawler never signs in. It never types a password and never fills a sign-in form. You give it a session that already exists, one of:
 
 - `--storage-state FILE`: a Playwright `storageState` JSON file saved from a signed-in browser. The crawler launches its own browser with those cookies and local storage.
-- `--cdp URL`: the CDP endpoint of a browser that is already running and signed in, for example `http://127.0.0.1:9222`. The crawler opens its own new tab in that browser and leaves your other tabs alone. It disconnects at the end and does not close your browser.
+- `--cdp URL`: the CDP endpoint of a browser that is already running and signed in, for example `http://127.0.0.1:9222`. The crawler reads the session out of that browser (cookies, local storage and IndexedDB, in memory only), disconnects straight away, and does the crawl in a separate browser it launches itself. It opens no tab in your browser, doesn't touch your tabs and doesn't close anything. The session is a snapshot taken at the start, so a sign-in that expires mid-crawl isn't refreshed.
 - `--anonymous`: no session, for public sites only.
 
 If the first page shows a sign-in form, the run stops with exit code 3 and says so. It does not try to get past it.
@@ -72,7 +72,7 @@ Run `npx rea-crawl --help` for every option. The main ones:
 | `--allow-origin URL` | Another origin that top-level navigation may reach. |
 | `--viewports LIST` | `desktop`, `phone`, or both. |
 | `--states LIST` | `empty,error,loading,modal` (the default screen is always taken). |
-| `--allow-search` | Type a term into a search box and press Enter. Only done for GET forms. |
+| `--allow-search` | Type a term into a search box and press Enter. Needed even with `--states search`. Only done for an input inside a `GET` form. |
 | `--explore-buttons` | Also click buttons that don't announce a dialog. The deny-list still applies. |
 | `--websockets MODE` | `drop-sends` (default), `block` or `allow`. |
 | `--dry-run` | Print the plan as JSON. Writes nothing. |
@@ -125,18 +125,20 @@ States are estimates. The crawler can't know your app's real empty or error scre
 - **error**: the app's own data requests are answered with a simulated 500, and parameterised routes are also opened with an id that shouldn't exist. One site-wide not-found path is captured too.
 - **loading**: the network is throttled and same-origin data requests are held for a few seconds.
 - **modal**: buttons that announce a dialog (`aria-haspopup`, `aria-controls` pointing at a dialog, `data-bs-toggle="modal"` and similar) are clicked, the dialog is captured, then closed. Pass `--explore-buttons` to also click unmarked buttons that pass the deny-list.
-- **search**: only with `--allow-search`.
+- **search**: only with `--allow-search`. `--states search` on its own is refused.
 
 A state with nothing to show (a page that makes no data requests has no empty state) is skipped and listed under that route's "States not captured".
 
 ## The read-only guarantee
 
-The aim is that a crawl can't change anything in the app. It rests on four layers, in order of strength.
+The aim is that a crawl can't change anything in the app. It rests on four layers, in order of strength. Exactly what is enforced is listed first, then what isn't.
+
+**Where the crawl runs.** Always in a browser context the crawler creates itself, with service workers blocked (`serviceWorkers: 'block'`) and the guard installed on the whole context before any page opens. This is the same for `--storage-state`, `--cdp` and `--anonymous`. A `--cdp` browser is only read from; nothing is browsed inside it. If a service worker shows up anyway, the run stops with exit code 4. That matters because requests a service worker makes skip page-level routing, so they would otherwise get past the guard.
 
 1. **The network layer.** One request handler sits on every request the crawl's pages make. Before anything else it checks the method. Anything other than `GET` or `HEAD` is aborted and written to `skipped.jsonl` as a `blocked-request`. This covers form posts, `fetch`, XHR, `sendBeacon`, and anything a click or a script triggers. Because it is the only handler, no state simulation can answer a request before the check runs.
-2. **No typing.** The crawler never types into inputs. The one exception is a search box, only with `--allow-search`, only when its form is `GET`.
+2. **No typing.** The crawler never types into inputs. The one exception is a search box, only with `--allow-search` (also needed for `--states search`), and only an input inside a `GET` form. A search input outside a form, or in a `POST` form, is left alone and logged.
 3. **A deny-list of things it won't click.** Case-insensitive and accent-insensitive, covering English, French, Spanish, German, Portuguese, Italian, Dutch and common Chinese, Japanese and Korean terms (delete, remove, send, pay, buy, submit, save, sign out, cancel subscription, and so on). It checks visible text, `aria-label`, `title`, `value`, `alt`, `name`, `id`, `data-testid` and form actions, and splits camelCase and dashes. Buttons match at the start of a word and links match whole words, so "Payments" as a page name isn't confused with "Pay". Submit and reset buttons, and anything inside a form, are never clicked. A separate deny-list covers URL paths such as logout and delete. Every skipped button and link is logged.
-4. **Navigation limits.** Top-level navigation to another origin is blocked unless you pass `--allow-origin`. `window.open` is disabled, and downloads are refused. Service workers are blocked in `--storage-state` mode.
+4. **Navigation limits.** Top-level navigation to another origin is blocked unless you pass `--allow-origin`. `window.open` is disabled, and downloads are refused. Service workers are blocked in every mode.
 
 Websocket messages the page sends are dropped by default (`--websockets drop-sends`), and logged. `block` refuses the connection entirely. `allow` leaves them alone.
 
@@ -151,7 +153,8 @@ Read-only here means "sends no write requests it can see". It isn't a promise ab
 - **GET endpoints that change state.** Some apps use `GET /logout` or `GET /items/5/delete`. The network layer allows `GET`. The only protection is the link and path deny-lists, and they are a best effort. A change-state endpoint with an innocent name will be fetched. Run it against a staging copy, or with a throwaway account, when you can.
 - **Page loads have side effects.** Visiting a page can still mark a notification as read, bump a view counter, or start a trial clock, all with a `GET`.
 - **Websocket sends.** Messages are dropped by `routeWebSocket`, but a page that opens its socket before the guard is attached, or inside a worker, isn't covered. Traffic through other protocols (WebTransport, WebRTC) isn't covered either.
-- **CDP mode is weaker.** In `--cdp` mode the guard attaches to the crawler's own tab, not to the whole browser. Service workers in the borrowed browser aren't blocked, other tabs are untouched and unguarded, and a popup is closed after it opens rather than prevented.
+- **CDP mode is a snapshot.** The session is copied out of your browser at the start and used in a fresh one, so the guard covers everything the crawl does. The cost is that anything tied to the live browser rather than its stored state (a hardware key, a session bound to the device, a token that only lives in memory) won't carry over, and you may be asked to sign in again, which stops the run with exit code 3.
+- **Other background code.** Service workers are blocked and watched for. Shared workers and other protocols are not separately guarded beyond the websocket handling above.
 - **Held and simulated requests.** The loading and empty states fetch the real response first and may alter it. These are reads, but they are real requests.
 - **Estimated states.** Empty, error and loading are approximations made by editing responses. A designer should treat them as a prompt, not as the real screens.
 - **The deny-list can over-block.** A harmless button called "Send feedback" is skipped. That is the intended side to err on.
@@ -175,7 +178,10 @@ They prove, among other things:
 - deny-listed buttons are never clicked (checked with a click log on the server);
 - unmarked buttons are clicked only with `--explore-buttons`, and the POST that click causes is still blocked;
 - a session that isn't signed in stops with exit code 3 without submitting the sign-in form;
-- the same guarantees hold in `--cdp` mode, and the borrowed browser is left running.
+- the same guarantees hold in `--cdp` mode, and the borrowed browser is left running;
+- a page that registers a service worker which POSTs on every fetch and message never gets that POST to the server, in `--storage-state` mode and in `--cdp` mode where the borrowed browser already has the worker running (a control test shows the same worker does POST without the guard);
+- a service worker that appears anyway stops the run;
+- search typing needs `--allow-search`, and only happens in a `GET` form.
 
 ## License
 

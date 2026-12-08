@@ -166,7 +166,11 @@ export async function readDialogButtons(page) {
   }, DIALOG_SELECTOR);
 }
 
-/** Finds a search box and the method of the form around it. */
+/**
+ * Finds a search box that sits inside a form, and the method of that form.
+ * An input outside any form is never used: there is no GET submission to
+ * rely on, so nothing is typed into it.
+ */
 export async function findSearchBox(page) {
   return page.evaluate(() => {
     const candidates = [
@@ -180,12 +184,13 @@ export async function findSearchBox(page) {
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;
         if (el.type === 'password') continue;
-        el.setAttribute('data-rea-crawl-search', '1');
         const form = el.form;
+        if (!form) continue;
+        el.setAttribute('data-rea-crawl-search', '1');
         return {
           found: true,
-          hasForm: !!form,
-          method: form ? (form.getAttribute('method') || 'get').toLowerCase() : null,
+          hasForm: true,
+          method: (form.getAttribute('method') || 'get').toLowerCase(),
         };
       }
     }

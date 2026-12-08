@@ -58,7 +58,8 @@ export async function crawl(userOpts, say = () => {}) {
   const origin = base.origin;
   const vpNames = opts.viewports;
   for (const v of vpNames) if (!VIEWPORTS[v]) throw new CrawlError(`Unknown viewport "${v}". Use desktop and/or phone.`, 2);
-  const stateList = [...opts.states];
+  // Typing into a search box only ever happens with --allow-search, however the states were given.
+  const stateList = opts.states.filter((s) => s !== 'search' || opts.allowSearch);
   if (opts.allowSearch && !stateList.includes('search')) stateList.push('search');
   if (!stateList.includes('default')) stateList.unshift('default');
 
@@ -152,8 +153,8 @@ export async function crawl(userOpts, say = () => {}) {
   async function openHandles() {
     await session.start();
     for (const name of dryDiscoveryOnly() ? [vpNames[0]] : vpNames) {
-      const h = await session.open(VIEWPORTS[name]);
-      await guard.install(h.routeTarget);
+      // The guard goes on the whole context before the first page exists.
+      const h = await session.open(VIEWPORTS[name], (context) => guard.install(context));
       h.page.on('dialog', (d) => { d.dismiss().catch(() => {}); });
       h.vp = VIEWPORTS[name];
       handles[name] = h;
@@ -211,7 +212,9 @@ export async function crawl(userOpts, say = () => {}) {
   /** Navigates and screens for a sign-in page. Returns null when it is not usable. */
   async function open(h, route, url, stateName) {
     guard.setContext({ route: route.pattern, viewport: h.vp.name, state: stateName });
+    session.assertNoServiceWorkers();
     const res = await gotoSafely(h.page, url, { timeout: opts.timeout, settleMs: opts.settleMs });
+    session.assertNoServiceWorkers();
     if (!res.ok) { return { ok: false, reason: `navigation-failed: ${res.error}` }; }
     if (!opts.anonymous && (await looksLikeSignIn(h.page, url))) {
       return { ok: false, reason: 'sign-in-screen', authWall: true };
@@ -347,11 +350,12 @@ export async function crawl(userOpts, say = () => {}) {
   }
 
   async function captureSearch(h, route, url) {
+    if (!opts.allowSearch) return; // the only place the crawler types
     const r = await open(h, route, url, 'search');
     if (!r.ok) { note(route, h.vp.name, 'search', r.reason); return; }
     const box = await findSearchBox(h.page);
-    if (!box.found) { note(route, h.vp.name, 'search', 'no search box'); return; }
-    if (box.hasForm && box.method !== 'get') {
+    if (!box.found) { note(route, h.vp.name, 'search', 'no search box inside a GET form'); return; }
+    if (box.method !== 'get') {
       log.write('skipped-action', { route: route.pattern, viewport: h.vp.name, kind: 'search', reason: `search form uses ${box.method.toUpperCase()}` });
       note(route, h.vp.name, 'search', 'search form is not GET');
       return;
