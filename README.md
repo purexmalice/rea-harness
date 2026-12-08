@@ -183,10 +183,6 @@ The limits, stated plainly: read-only means "sends no write requests it can see"
 
 Full options, outputs and limits: [`crawler/README.md`](crawler/README.md).
 
-## TODO
-
-- Route keys: the slug and catch-all matching used to key routes (`addRoute` in `crawler/src/crawler.mjs`, `crawler/src/routes.mjs`) is a gate follow-up that hasn't been reworked yet. Routes may merge or split in odd cases. Not related to the read-only guard.
-
 ## Staying current with REA
 
 `rea-version.txt` pins the REA version this repo was tested with. Every week a workflow checks npm for a newer `rea-agents` and runs the tests against it. If they pass, it opens a pull request that bumps the pin. If they fail, it opens an issue with a link to the run.

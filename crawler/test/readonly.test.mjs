@@ -202,3 +202,119 @@ test('search typing: needs --allow-search, and only happens in GET forms', { tim
     await app.close();
   }
 });
+
+// ---- crawl() against a fake browser: no real browser needed -----------------
+
+function fakeSessionFactory({ links = {}, workerOnGoto = 0, closeOnWorker = true } = {}) {
+  const state = { gotos: [], shots: [] };
+  const factory = () => ({
+    kind: 'fake',
+    watches: [],
+    async start() {},
+    async stop() {},
+    assertNoServiceWorkers() { for (const w of this.watches) w.check(); },
+    async open(vp, prepare) {
+      let current = 'about:blank';
+      const context = Object.assign(new EventEmitter(), {
+        serviceWorkers: () => [],
+        route: async () => {},
+        routeWebSocket: async () => {},
+        addInitScript: async () => {},
+        close: async () => { context.closed = true; },
+      });
+      this.watches.push(new ServiceWorkerWatch(context));
+      if (prepare) await prepare(context);
+      const page = Object.assign(new EventEmitter(), {
+        async goto(url) {
+          state.gotos.push(url);
+          if (context.closed) throw new Error('page.goto: Target page, context or browser has been closed');
+          current = url;
+          if (workerOnGoto && state.gotos.length === workerOnGoto) {
+            context.emit('serviceworker', { url: () => 'http://x/sw.js' });
+            if (closeOnWorker) throw new Error('page.goto: Target page, context or browser has been closed');
+          }
+          return { status: () => 200 };
+        },
+        async waitForLoadState() {},
+        async waitForTimeout() {
+          if (context.closed) throw new Error('page.waitForTimeout: Target page, context or browser has been closed');
+        },
+        async evaluate(fn) {
+          const src = String(fn);
+          if (src.includes('a[href]')) return links[new URL(current).pathname] || [];
+          return [];
+        },
+        async screenshot({ path: file }) {
+          const b = Buffer.alloc(32);
+          b.writeUInt32BE(1440, 16); b.writeUInt32BE(900, 20);
+          fs.writeFileSync(file, b);
+          state.shots.push(file);
+        },
+        url: () => current,
+        title: async () => 't',
+      });
+      return { page, routeTarget: context, cdp: async () => ({ send: async () => {} }), close: async () => {} };
+    },
+  });
+  return { factory, state };
+}
+
+async function fakeCrawl(extra, fakeOpts) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rea-crawl-fake-'));
+  const { factory, state } = fakeSessionFactory(fakeOpts);
+  try {
+    const run = crawl({
+      baseUrl: 'http://app.test/', anonymous: true, out: path.join(tmp, 'out'), viewports: ['desktop'],
+      sessionFactory: factory, settleMs: 0, loadingWaitMs: 0, ...extra,
+    });
+    return { run, state, tmp };
+  } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
+}
+
+test('service worker watch: a worker during a simulated state stops the run with exit 4', async () => {
+  for (const state of ['empty', 'loading']) {
+    // Navigation 1 is the default screen; navigation 2 is the simulated state.
+    const { run, tmp } = await fakeCrawl({ noLive: true, states: ['default', state] }, { workerOnGoto: 2 });
+    try {
+      await assert.rejects(run, (e) => e.exitCode === 4 && /service worker/i.test(e.message), `${state}: not exit 4`);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+});
+
+test('service worker watch: a worker that closes the context after the last check still ends as exit 4', async () => {
+  // The worker shows up while the context is torn down, so the next browser call fails.
+  const { run, tmp } = await fakeCrawl({ noLive: true, states: ['default', 'error'] }, { workerOnGoto: 2, closeOnWorker: true });
+  try {
+    await assert.rejects(run, (e) => e.exitCode === 4);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('crawl: live slug and catch-all URLs attach to the REA route patterns', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rea-crawl-fake-'));
+  const inv = path.join(tmp, 'inv.json');
+  const evA = 'ev_' + 'a'.repeat(16); const evB = 'ev_' + 'b'.repeat(16);
+  fs.writeFileSync(inv, JSON.stringify({ routes: [
+    { path: '/products/[slug]', id: 'r1', evidence_id: evA },
+    { path: '/docs/[...rest]', id: 'r2', evidence_id: evB },
+  ] }));
+  const link = (p) => ({ href: 'http://app.test' + p, text: p, ariaLabel: '', title: '', nav: false });
+  const { factory } = fakeSessionFactory({ links: { '/': [link('/products/blue-mug'), link('/products/red-mug'), link('/docs/a/b'), link('/about')] } });
+  try {
+    const { manifest } = await crawl({
+      baseUrl: 'http://app.test/', anonymous: true, out: path.join(tmp, 'out'), viewports: ['desktop'], states: ['default'],
+      sessionFactory: factory, settleMs: 0, reaInventory: inv,
+    });
+    const byPattern = Object.fromEntries(manifest.routes.map((r) => [r.pattern, r]));
+    // Slug: both products merge into REA's pattern, first one is the example.
+    assert.equal(byPattern['/products/:slug'].example_url, 'http://app.test/products/blue-mug');
+    assert.deepEqual(byPattern['/products/:slug'].rea.evidence_ids, [evA]);
+    assert.ok(!byPattern['/products/red-mug'], 'slug page split into its own route');
+    // Catch-all: the page is its own route but carries the REA evidence.
+    assert.deepEqual(byPattern['/docs/a/b'].rea.evidence_ids, [evB]);
+    assert.deepEqual(byPattern['/docs/a/b'].rea.route_ids, ['r2']);
+    const shot = manifest.screenshots.find((s) => s.route === '/docs/a/b');
+    assert.deepEqual(shot.rea_evidence_ids, [evB]);
+    // A page no REA route covers stays unassociated.
+    assert.deepEqual(byPattern['/about'].rea.evidence_ids, []);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

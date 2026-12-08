@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { matchDeny, denyElement, denyPath } from '../src/deny.mjs';
-import { normalizePath, routeKey, matchesPattern, fillMissing, parseInventory, hasParams } from '../src/routes.mjs';
+import { normalizePath, routeKey, matchesPattern, fillMissing, parseInventory, hasParams, bestPattern, isCatchAll } from '../src/routes.mjs';
 import { decideButton } from '../src/probe.mjs';
 import { emptyJson } from '../src/states.mjs';
 
@@ -107,4 +107,25 @@ test('empty state: empties arrays and counters, leaves the rest', () => {
   assert.deepEqual(emptyJson([1, 2]), []);
   assert.deepEqual(emptyJson({ items: [1], total: 5, name: 'x', meta: { rows: [1], count: 2 } }),
     { items: [], total: 0, name: 'x', meta: { rows: [], count: 0 } });
+});
+
+test('routes: slug and catch-all syntaxes match concrete paths, most specific wins', () => {
+  // Every router syntax normalises to the same pattern.
+  assert.equal(normalizePath('/products/[slug]'), '/products/:slug');
+  assert.equal(normalizePath('/products/{slug}'), '/products/:slug');
+  assert.equal(normalizePath('/products/:slug'), '/products/:slug');
+  for (const rest of ['/docs/*', '/docs/**', '/docs/[...rest]', '/docs/[[...rest]]']) assert.equal(normalizePath(rest), '/docs/*');
+  assert.ok(matchesPattern('/products/:slug', '/products/blue-mug'));
+  assert.ok(!matchesPattern('/products/:slug', '/products/blue-mug/reviews'));
+  assert.ok(matchesPattern('/docs/*', '/docs/a/b/c'));
+  assert.ok(!matchesPattern('/docs/*', '/blog/a'));
+  const pats = ['/*', '/products/*', '/products/:slug', '/products/new', '/:section/:slug'];
+  assert.equal(bestPattern(pats, '/products/new'), '/products/new');
+  assert.equal(bestPattern(pats, '/products/blue-mug'), '/products/:slug');
+  assert.equal(bestPattern(pats, '/products/blue/mug'), '/products/*');
+  assert.equal(bestPattern(pats, '/blog/post'), '/:section/:slug');
+  assert.equal(bestPattern(pats, '/blog/a/b'), '/*');
+  assert.equal(bestPattern(['/products/:slug'], '/cart'), null);
+  assert.equal(isCatchAll('/docs/*'), true);
+  assert.equal(isCatchAll('/docs/:id'), false);
 });

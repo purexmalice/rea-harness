@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) rea-harness contributors
+Copyright (c) 2026 rea-harness contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,13 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Credit
-
-rea-harness is built around REA (the rea-agents npm package,
-https://github.com/morluto/rea), which is MIT licensed, Copyright (c) 2026
-morluto. REA is a separate project. It is installed from npm and is not
-bundled, copied or modified here. All of the reverse engineering is REA's work
-and credit for it belongs to its authors.

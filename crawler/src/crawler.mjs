@@ -4,7 +4,7 @@ import { Guard, SkipLog } from './guard.mjs';
 import { createSession, VIEWPORTS } from './session.mjs';
 import { denyElement, denyPath } from './deny.mjs';
 import {
-  normalizePath, routeKey, hasParams, fillMissing, slugForRoute, parseInventory,
+  normalizePath, routeKey, hasParams, fillMissing, slugForRoute, parseInventory, bestPattern, isCatchAll,
 } from './routes.mjs';
 import {
   gotoSafely, scrollThrough, hasSignInForm, readLinks, readButtons, decideButton, dialogVisible,
@@ -85,6 +85,23 @@ export async function crawl(userOpts, say = () => {}) {
     const pattern = normalizePath(pathname);
     const key = routeKey(pattern);
     let r = routes.get(key);
+    // Inherited from a catch-all REA route that a live page falls under.
+    let inherit = null;
+    if (!r && source === 'live') {
+      // A live URL like /products/blue-mug belongs to REA's /products/:slug even
+      // though its own key differs. The most specific REA pattern wins.
+      const hit = bestPattern(
+        [...routes.values()].filter((x) => x.sources.has('rea') && hasParams(x.pattern)).map((x) => x.pattern),
+        pathname,
+      );
+      if (hit) {
+        const m = [...routes.values()].find((x) => x.sources.has('rea') && x.pattern === hit);
+        // A param route is one page shape, so live examples merge into it. A catch-all
+        // would swallow every page on the site, so those stay separate routes and
+        // only inherit the REA evidence.
+        if (isCatchAll(hit)) inherit = m; else r = m;
+      }
+    }
     if (!r) {
       if (routes.size >= opts.maxPages) {
         log.write('skipped-route', { pattern, reason: 'max-pages', limit: opts.maxPages });
@@ -96,6 +113,13 @@ export async function crawl(userOpts, say = () => {}) {
         status: 'pending', notes: [], shots: 0,
       };
       routes.set(key, r);
+      if (inherit) {
+        for (const id of inherit.rea.routeIds) r.rea.routeIds.add(id);
+        for (const id of inherit.rea.occurrenceIds) r.rea.occurrenceIds.add(id);
+        for (const id of inherit.rea.evidenceIds) r.rea.evidenceIds.add(id);
+        r.rea.classification = inherit.rea.classification;
+        r.rea.confidence = inherit.rea.confidence;
+      }
     }
     r.sources.add(source);
     r.depth = Math.min(r.depth, depth);
@@ -143,7 +167,8 @@ export async function crawl(userOpts, say = () => {}) {
   }
 
   // ---- browser -----------------------------------------------------------
-  const session = opts.noLive && opts.dryRun ? null : createSession(opts);
+  // `sessionFactory` is a seam for tests, which pass a fake browser.
+  const session = opts.noLive && opts.dryRun ? null : (opts.sessionFactory || createSession)(opts);
   const guard = new Guard({ log, allowedOrigins: [origin, ...opts.allowOrigins], websockets: opts.websockets });
   const handles = {};
   const shots = [];
@@ -267,7 +292,9 @@ export async function crawl(userOpts, say = () => {}) {
     guard.setInterceptor(interceptor);
     try {
       guard.setContext({ route: route.pattern, viewport: h.vp.name, state });
+      session.assertNoServiceWorkers();
       const res = await gotoSafely(h.page, url, { timeout: opts.timeout, settleMs: opts.settleMs });
+      session.assertNoServiceWorkers();
       if (!res.ok) { note(route, h.vp.name, state, `navigation-failed: ${res.error}`); return; }
       await scrollThrough(h.page);
       if (stats && stats.changed === 0) { note(route, h.vp.name, state, 'no same-origin data requests on this page'); return; }
@@ -285,8 +312,11 @@ export async function crawl(userOpts, say = () => {}) {
     guard.setContext({ route: route.pattern, viewport: h.vp.name, state: 'loading' });
     try {
       await throttle(cdp, true);
+      session.assertNoServiceWorkers();
       await h.page.goto(url, { waitUntil: 'domcontentloaded', timeout: opts.timeout }).catch(() => {});
+      session.assertNoServiceWorkers();
       await h.page.waitForTimeout(opts.loadingWaitMs);
+      session.assertNoServiceWorkers();
       if (stats.changed === 0) { note(route, h.vp.name, 'loading', 'no same-origin data requests on this page'); return; }
       await shoot(h, route, 'loading', { url, status: null, detail: `data requests held ${opts.loadingHoldMs} ms, network throttled` });
     } finally {
@@ -454,6 +484,11 @@ export async function crawl(userOpts, say = () => {}) {
         if (nf.shots) routes.set(nf.key, nf);
       }
     }
+  } catch (e) {
+    // A worker-triggered context closure surfaces here as a browser error. The
+    // worker is the cause, so report that (exit 4) instead of the symptom.
+    session?.assertNoServiceWorkers();
+    throw e;
   } finally {
     for (const h of Object.values(handles)) await h.close().catch(() => {});
     await session?.stop();

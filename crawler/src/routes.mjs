@@ -84,6 +84,32 @@ export function matchesPattern(pattern, concretePath) {
   return p.length === c.length;
 }
 
+export function isCatchAll(pattern) {
+  return pattern.split('/').includes('*');
+}
+
+function segRank(seg) { return seg === '*' ? 1 : seg.startsWith(':') ? 2 : 3; }
+
+/** True when pattern `a` is more specific than `b`: literal beats param beats catch-all, left to right. */
+function moreSpecific(a, b) {
+  const x = a.split('/').filter(Boolean).map(segRank);
+  const y = b.split('/').filter(Boolean).map(segRank);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return x.length > y.length;
+}
+
+/** The most specific pattern in the list that fits a concrete path, or null. */
+export function bestPattern(patterns, concretePath) {
+  let best = null;
+  for (const p of patterns) {
+    if (matchesPattern(p, normalizeConcrete(concretePath)) && (best === null || moreSpecific(p, best))) best = p;
+  }
+  return best;
+}
+
+/** A concrete path with query and fragment-less noise removed, ready for matching. */
+function normalizeConcrete(pathname) { return pathname.split('?')[0]; }
+
 /** A value for a parameter that should not exist, shaped like the example. */
 export function missingValueLike(example) {
   if (example && /^\d+$/.test(example)) return '999999999';

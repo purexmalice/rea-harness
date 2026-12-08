@@ -78,7 +78,7 @@ Run `npx rea-crawl --help` for every option. The main ones:
 | `--dry-run` | Print the plan as JSON. Writes nothing. |
 | `--overwrite` | Replace an existing crawl in `--out`. |
 
-Exit codes: 0 done, 2 bad usage or input, 3 session not signed in, 1 anything else.
+Exit codes: 0 done, 2 bad usage or input, 3 session not signed in, 4 service worker detected (the run was stopped), 1 anything else.
 
 ### The REA inventory
 
@@ -91,6 +91,8 @@ Exit codes: 0 done, 2 bad usage or input, 3 session not signed in, 1 anything el
 Evidence IDs come from two places. An ID on the route itself (`evidence_id`, `evidence_ids`) belongs to that route. A document-level ID (`parent_evidence_id` and similar) covers every route in the inventory, and is attached to each. If the file you saved doesn't carry the parent ID, pass it with `--rea-evidence-id`.
 
 Parameterised routes in any common syntax (`:id`, `[id]`, `{id}`, `<id>`, `$id`, catch-alls) are normalised and matched against live URLs. REA's `/orders/:orderId` and a live `/orders/101` are the same route, and the live URL becomes the example that gets screenshotted. Concrete segments that look like identifiers (numbers, UUIDs, ULIDs, dates, long hashes) are folded to `:id`.
+
+Live pages that fit a REA pattern are matched to it, so their screenshots carry that route's Evidence IDs. A page like `/products/blue-mug` joins REA's `/products/[slug]` as its example. When several patterns fit, the most specific wins: literal segments beat params, params beat catch-alls (`*`, `**`, `[...rest]`). A page that only fits a catch-all stays its own route, so one `/*` does not swallow the whole site, and it inherits the catch-all's Evidence IDs.
 
 ## What you get
 
