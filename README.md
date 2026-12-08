@@ -7,7 +7,7 @@ Tested with REA <!-- rea-version -->7.0.0<!-- /rea-version -->. The pin lives in
 | Tool | Gap it fills |
 |---|---|
 | [One-file-at-a-time runner](#one-file-at-a-time-runner) | REA analyzes one application per call. Point it at thousands of bundle files and you need per-file jobs, resume, and proof that every file was covered. |
-| [Screen crawler](#screen-crawler) | See that section. |
+| [Screen crawler](#screen-crawler) | REA reads an app's code but can't show a designer what its screens look like. The crawler captures them read-only and ties each screenshot to REA's Evidence. |
 
 ## One-file-at-a-time runner
 
@@ -166,7 +166,21 @@ REA_BIN="$PWD/tools/node_modules/.bin/rea" python3 -I -m unittest discover -s ru
 
 ## Screen crawler
 
-This section is filled in with the crawler release.
+`crawler/` holds `rea-crawl`, a read-only crawler that opens each screen of a web app you're already signed in to and writes a folder a designer can open: full-page screenshots at desktop and phone size, a few estimated states (empty, error, loading, modal), a `manifest.json` and an `index.html` contact sheet.
+
+The gap: REA reads an app's code and can list its routes, API calls and components, each tied to Evidence. It can't show what anyone sees on those screens. `rea-crawl` takes REA's route inventory, visits those routes in the running app, and attaches the Evidence IDs to each screenshot. A designer can go from a picture to the code claim behind it, and back. It also follows same-origin links, so screens REA couldn't see still get captured.
+
+It never signs in. You hand it a session that already exists.
+
+The read-only guarantee:
+
+- **Network layer.** Every request the crawl makes passes one handler. Anything but `GET` or `HEAD` is aborted and logged.
+- **No typing, no risky clicks.** It never types into inputs (search boxes only with `--allow-search`) and won't click anything on its multi-language deny-list, like delete, send, pay or sign out.
+- **Navigation limits.** Other origins, popups and downloads are blocked.
+
+The limits, stated plainly: read-only means "sends no write requests it can see". A `GET` that changes state, or a page load with side effects, still goes through, so use a staging copy or a throwaway account when you can. Websocket sends are dropped, but other protocols aren't covered. Attaching to your own browser is a weaker guard than a fresh one. The empty, error and loading states are estimates made by editing responses.
+
+Full options, outputs and limits: [`crawler/README.md`](crawler/README.md).
 
 ## Staying current with REA
 
