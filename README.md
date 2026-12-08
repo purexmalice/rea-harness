@@ -174,13 +174,18 @@ It never signs in. You hand it a session that already exists.
 
 The read-only guarantee:
 
-- **Network layer.** Every request the crawl makes passes one handler. Anything but `GET` or `HEAD` is aborted and logged.
-- **No typing, no risky clicks.** It never types into inputs (search boxes only with `--allow-search`) and won't click anything on its multi-language deny-list, like delete, send, pay or sign out.
+- **A browser the crawler owns.** The crawl always runs in a fresh browser context with service workers blocked, never inside your browser. With `--cdp` it only reads your session out and disconnects. If a service worker appears anyway, the run stops.
+- **Network layer.** Every request the crawl makes passes one handler on that context. Anything but `GET` or `HEAD` is aborted and logged.
+- **No typing, no risky clicks.** It never types into inputs (a search box in a GET form only, and only with `--allow-search`) and won't click anything on its multi-language deny-list, like delete, send, pay or sign out.
 - **Navigation limits.** Other origins, popups and downloads are blocked.
 
-The limits, stated plainly: read-only means "sends no write requests it can see". A `GET` that changes state, or a page load with side effects, still goes through, so use a staging copy or a throwaway account when you can. Websocket sends are dropped, but other protocols aren't covered. Attaching to your own browser is a weaker guard than a fresh one. The empty, error and loading states are estimates made by editing responses.
+The limits, stated plainly: read-only means "sends no write requests it can see". A `GET` that changes state, or a page load with side effects, still goes through, so use a staging copy or a throwaway account when you can. Websocket sends are dropped, but other protocols aren't covered. A `--cdp` run copies your session at the start, so anything that only lives in the live browser won't carry over. The empty, error and loading states are estimates made by editing responses.
 
 Full options, outputs and limits: [`crawler/README.md`](crawler/README.md).
+
+## TODO
+
+- Route keys: the slug and catch-all matching used to key routes (`addRoute` in `crawler/src/crawler.mjs`, `crawler/src/routes.mjs`) is a gate follow-up that hasn't been reworked yet. Routes may merge or split in odd cases. Not related to the read-only guard.
 
 ## Staying current with REA
 
