@@ -2,7 +2,7 @@
 
 Open-source add-ons that sit around [REA](https://github.com/morluto/rea) (`rea-agents` on npm). They fill gaps you hit when you point REA at something big. They wrap REA, never change it, and each new REA release slots in.
 
-Tested with REA <!-- rea-version -->7.0.0<!-- /rea-version -->. The pin lives in [`rea-version.txt`](rea-version.txt).
+Tested with REA <!-- rea-version -->7.2.0<!-- /rea-version -->. The pin lives in [`rea-version.txt`](rea-version.txt).
 
 | Tool | Gap it fills |
 |---|---|
